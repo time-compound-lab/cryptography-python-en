@@ -147,7 +147,7 @@ def oracle(ct):
         return False
 
 
-print("eavesdropped", len(CAPTURED), "bytes")
+print("intercepted", len(CAPTURED), "bytes")
 print(oracle(CAPTURED))
 
 

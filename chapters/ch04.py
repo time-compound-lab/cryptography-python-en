@@ -111,7 +111,7 @@ for d, n in hits.most_common(3):
 print(f"theory 27/1024 = {27 / 1024:.2%}")
 
 
-# ── 4.4 Pulling Out the Last Round Key ────────
+# ── 4.4 Recovering the Last Round Key ────────
 
 
 pairs = []

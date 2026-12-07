@@ -45,8 +45,8 @@ def rotr(x, n):
     return ((x >> n) | (x << (32 - n))) & M32
 
 
-def compress(state, block):
-    """SHA-256 compression: mix 64 bytes into state"""
+def expand(block):
+    """64 bytes -> 64 words (message schedule)"""
     w = [int.from_bytes(block[i:i + 4], "big")
          for i in range(0, 64, 4)]
     for i in range(16, 64):
@@ -55,6 +55,12 @@ def compress(state, block):
         s1 = rotr(y, 17) ^ rotr(y, 19) ^ (y >> 10)
         v = w[i - 16] + s0 + w[i - 7] + s1
         w.append(v & M32)
+    return w
+
+
+def compress(state, block):
+    """SHA-256 compression: mix 64 bytes into state"""
+    w = expand(block)
     a, b, c, d, e, f, g, h = state
     for i in range(64):
         s1 = rotr(e, 6) ^ rotr(e, 11) ^ rotr(e, 25)
@@ -264,6 +270,10 @@ print(tag.hex())
 
 def gcm_decrypt(key, iv, ct, tag, aad=b""):
     """If the tag is wrong, return None; no decrypt"""
+    assert len(iv) == 12
+    # a short tag is easier to forge
+    if len(tag) != 16:
+        return None
     h = aes_encrypt(bytes(16), key)
     h = int.from_bytes(h, "big")
     j0 = iv + (1).to_bytes(4, "big")
@@ -317,7 +327,7 @@ print("recovered auth key h:", h == real)
 
 # the remaining mask s = E(j0) comes from message 1
 s = num(t1) ^ ghash(h, b"", c1)
-# knowing p1, rewrite it to say anything we like
+# knowing p1, alter it to say anything we like
 fake = b"pay 9999 to eve."
 c3 = xor(c1, xor(p1, fake))
 t3 = (ghash(h, b"", c3) ^ s).to_bytes(16, "big")

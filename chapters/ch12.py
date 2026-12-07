@@ -17,13 +17,15 @@ def point_bytes(P):
 def sign(msg, d):
     """ECDSA; k from the private key and message"""
     secret = d.to_bytes(32, "big")
+    # hmac_sha256: 7.5, to_int: 10.2
     k = to_int(hmac_sha256(secret, msg))
+    # ecdsa_sign: 11.5, SECP_N: 11.3
     return ecdsa_sign(msg, d, k % (SECP_N - 1) + 1)
 
 
 def keypair(rng):
     d = rng.randrange(1, SECP_N)
-    return d, mul(d)
+    return d, mul(d)   # mul: 11.3
 
 
 # ── 12.2 Certificates ────────

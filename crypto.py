@@ -128,7 +128,7 @@ def freq_guess(ct):
 
 
 def accuracy(guess):
-    """Share of characters that match the plaintext"""
+    """Fraction of characters that match"""
     text = subst(SECRET, guess)
     same = sum(a == b for a, b in zip(text, PLAIN))
     return same / len(PLAIN)
@@ -567,7 +567,7 @@ for d, n in hits.most_common(3):
 print(f"theory 27/1024 = {27 / 1024:.2%}")
 
 
-# ── 4.4 Pulling Out the Last Round Key ────────
+# ── 4.4 Recovering the Last Round Key ────────
 
 
 pairs = []
@@ -925,7 +925,7 @@ def oracle(ct):
         return False
 
 
-print("eavesdropped", len(CAPTURED), "bytes")
+print("intercepted", len(CAPTURED), "bytes")
 print(oracle(CAPTURED))
 
 
@@ -1005,8 +1005,8 @@ def rotr(x, n):
     return ((x >> n) | (x << (32 - n))) & M32
 
 
-def compress(state, block):
-    """SHA-256 compression: mix 64 bytes into state"""
+def expand(block):
+    """64 bytes -> 64 words (message schedule)"""
     w = [int.from_bytes(block[i:i + 4], "big")
          for i in range(0, 64, 4)]
     for i in range(16, 64):
@@ -1015,6 +1015,12 @@ def compress(state, block):
         s1 = rotr(y, 17) ^ rotr(y, 19) ^ (y >> 10)
         v = w[i - 16] + s0 + w[i - 7] + s1
         w.append(v & M32)
+    return w
+
+
+def compress(state, block):
+    """SHA-256 compression: mix 64 bytes into state"""
+    w = expand(block)
     a, b, c, d, e, f, g, h = state
     for i in range(64):
         s1 = rotr(e, 6) ^ rotr(e, 11) ^ rotr(e, 25)
@@ -1224,6 +1230,10 @@ print(tag.hex())
 
 def gcm_decrypt(key, iv, ct, tag, aad=b""):
     """If the tag is wrong, return None; no decrypt"""
+    assert len(iv) == 12
+    # a short tag is easier to forge
+    if len(tag) != 16:
+        return None
     h = aes_encrypt(bytes(16), key)
     h = int.from_bytes(h, "big")
     j0 = iv + (1).to_bytes(4, "big")
@@ -1277,7 +1287,7 @@ print("recovered auth key h:", h == real)
 
 # the remaining mask s = E(j0) comes from message 1
 s = num(t1) ^ ghash(h, b"", c1)
-# knowing p1, rewrite it to say anything we like
+# knowing p1, alter it to say anything we like
 fake = b"pay 9999 to eve."
 c3 = xor(c1, xor(p1, fake))
 t3 = (ghash(h, b"", c3) ^ s).to_bytes(16, "big")
@@ -1676,7 +1686,7 @@ print(to_bytes(icbrt(cube))[:40])
 
 # "pay 100"
 c = pow(100, E, N)
-# Eve rewrites it
+# Eve tampers with it
 c2 = c * pow(2, E, N) % N
 print(pow(c2, D, N))
 
@@ -1782,7 +1792,7 @@ print(oaep_decrypt(c1, N, D))
 try:
     oaep_decrypt(c1 * pow(2, E, N) % N, N, D)
 except ValueError as err:
-    print("rewritten ciphertext:", err)
+    print("tampered ciphertext:", err)
 
 
 # ==================================================
@@ -1965,13 +1975,15 @@ def point_bytes(P):
 def sign(msg, d):
     """ECDSA; k from the private key and message"""
     secret = d.to_bytes(32, "big")
+    # hmac_sha256: 7.5, to_int: 10.2
     k = to_int(hmac_sha256(secret, msg))
+    # ecdsa_sign: 11.5, SECP_N: 11.3
     return ecdsa_sign(msg, d, k % (SECP_N - 1) + 1)
 
 
 def keypair(rng):
     d = rng.randrange(1, SECP_N)
-    return d, mul(d)
+    return d, mul(d)   # mul: 11.3
 
 
 # ── 12.2 Certificates ────────
@@ -2143,7 +2155,7 @@ for y, _ in peaks[1:]:
 # Chapter 14: Lattice Cryptography
 # ==================================================
 
-# ── 14.2 Simultaneous Equations with Errors: LWE ────────
+# ── 14.2 Linear Systems with Errors: LWE ────────
 
 
 def solve_mod(A, b, q):
@@ -2372,6 +2384,59 @@ for trial in range(5):
         err = abs(centered(x - target, KQ))
         worst = max(worst, err)
 print(f"largest error {worst}, allowed {KQ // 4}")
+
+
+# ct and bits from the key-sharing example above
+u, v = ct
+bad = (u, [(v[0] + 1) % KQ] + v[1:])
+print("K-PKE, same bits:",
+      kem_decrypt(sk, bad) == kem_decrypt(sk, ct))
+
+
+def kem_bytes(ct):
+    """Ciphertext as bytes, 2 bytes per coefficient"""
+    u, v = ct
+    return b"".join(x.to_bytes(2, "big")
+                    for p in u + [v] for x in p)
+
+
+def to_bits(m):
+    return [(m[i // 8] >> (i % 8)) & 1
+            for i in range(KN)]
+
+
+def from_bits(bits):
+    return bytes(sum(bits[8 * i + j] << j
+                     for j in range(8))
+                 for i in range(32))
+
+
+def fo_encaps(pk, rng):
+    m = rng.randbytes(32)
+    # randomness from a hash of m: same m, same ct
+    coins = random.Random(sha256(m))
+    ct = kem_encrypt(pk, to_bits(m), coins)
+    return ct, sha256(m + kem_bytes(ct))
+
+
+def fo_decaps(pk, sk, z, ct):
+    m = from_bits(kem_decrypt(sk, ct))
+    coins = random.Random(sha256(m))
+    if kem_encrypt(pk, to_bits(m), coins) == ct:
+        return sha256(m + kem_bytes(ct))
+    # implicit rejection: a key that looks random
+    return sha256(z + kem_bytes(ct))
+
+
+z = rng.randbytes(32)   # Bob's rejection seed
+ct2, k_alice = fo_encaps(pk, rng)
+k_bob = fo_decaps(pk, sk, z, ct2)
+print("same key:", k_bob == k_alice)
+
+u, v = ct2
+bad = (u, [(v[0] + 1) % KQ] + v[1:])
+k_bad = fo_decaps(pk, sk, z, bad)
+print("tampered, same key:", k_bad == k_alice)
 
 
 # ==================================================

@@ -88,7 +88,7 @@ print(to_bytes(icbrt(cube))[:40])
 
 # "pay 100"
 c = pow(100, E, N)
-# Eve rewrites it
+# Eve tampers with it
 c2 = c * pow(2, E, N) % N
 print(pow(c2, D, N))
 
@@ -194,4 +194,4 @@ print(oaep_decrypt(c1, N, D))
 try:
     oaep_decrypt(c1 * pow(2, E, N) % N, N, D)
 except ValueError as err:
-    print("rewritten ciphertext:", err)
+    print("tampered ciphertext:", err)

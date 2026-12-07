@@ -122,7 +122,7 @@ def freq_guess(ct):
 
 
 def accuracy(guess):
-    """Share of characters that match the plaintext"""
+    """Fraction of characters that match"""
     text = subst(SECRET, guess)
     same = sum(a == b for a, b in zip(text, PLAIN))
     return same / len(PLAIN)
